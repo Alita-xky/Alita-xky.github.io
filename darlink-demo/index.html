@@ -73,6 +73,13 @@
       function targetFor(base) {
         var root = String(base || "").replace(/\/+$/, "");
         if (!/^https:\/\//.test(root)) return null;
+        var params = new URLSearchParams(location.search);
+        var go = params.get("go");
+        params.delete("go");
+        var rest = params.toString() ? "?" + params.toString() : "";
+        // live arena: ?go=live&secret=... opens the host screen, ?go=join&room=1234 the phone page
+        if (go === "live") return root + "/pages/live/screen.html" + rest;
+        if (go === "join") return root + "/pages/live/join.html" + rest;
         // keep deep links such as /darlink/#community_campus_pulse_feed
         if (location.hash && location.hash.length > 1) return root + "/app.html" + location.search + location.hash;
         return root + "/" + location.search;
