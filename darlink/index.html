@@ -80,6 +80,9 @@
         // live arena: ?go=live&secret=... opens the host screen, ?go=join&room=1234 the phone page
         if (go === "live") return root + "/pages/live/screen.html" + rest;
         if (go === "join") return root + "/pages/live/join.html" + rest;
+        // 谁是本人: ?go=who&secret=... opens the host screen, ?go=whojoin&room=1234 the phone page
+        if (go === "who") return root + "/pages/live/who.html" + rest;
+        if (go === "whojoin") return root + "/pages/live/who-join.html" + rest;
         // keep deep links such as /darlink/#community_campus_pulse_feed
         if (location.hash && location.hash.length > 1) return root + "/app.html" + location.search + location.hash;
         return root + "/" + location.search;
