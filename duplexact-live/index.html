@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Audio-Live 抽检</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column; each trial is a card whose centre is the two-lane timeline
+   (user above, agent below) synced to the recording, verdict chips on top, raw texts folded below. */
+:root {
+  --bg: #f3f4f6; --surface: #ffffff; --ink: #191c22; --muted: #5a6170; --line: #dde1e7;
+  --user: #2b6e8e; --agent: #c25d1c; --win: rgba(116, 92, 196, .16); --win-edge: #7a62c6;
+  --pass: #2d7a4c; --pass-bg: #e3f2e8; --fail: #b03535; --fail-bg: #f8e4e4; --mark: #191c22;
+  --sans: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121419; --surface: #1a1d24; --ink: #e5e7eb; --muted: #9aa1ad; --line: #2c3039;
+  --user: #63aed0; --agent: #e8894a; --win: rgba(160, 140, 235, .2); --win-edge: #a592ea;
+  --pass: #6cc38f; --pass-bg: #1d3327; --fail: #e77272; --fail-bg: #3a2023; --mark: #e5e7eb; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121419; --surface: #1a1d24; --ink: #e5e7eb; --muted: #9aa1ad; --line: #2c3039;
+  --user: #63aed0; --agent: #e8894a; --win: rgba(160, 140, 235, .2); --win-edge: #a592ea;
+  --pass: #6cc38f; --pass-bg: #1d3327; --fail: #e77272; --fail-bg: #3a2023; --mark: #e5e7eb; color-scheme: dark }
+* { box-sizing: border-box }
+html { -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.65 var(--sans) }
+.wrap { max-width: 1000px; margin: 0 auto; padding-block: 40px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+h1, h2, h3 { text-wrap: balance; line-height: 1.3; margin: 0 }
+h1 { font-size: 1.9rem; font-weight: 600 }
+h2 { font-size: 1.25rem; font-weight: 600 }
+.eyebrow { font: 500 .78rem/1.4 var(--mono); letter-spacing: .06em; color: var(--muted); text-transform: uppercase }
+.lede { color: var(--muted); max-width: 68ch; margin: 12px 0 0 }
+.mono { font-family: var(--mono) }
+header { display: grid; gap: 10px }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; font-size: .86rem; color: var(--muted) }
+.facts b { color: var(--ink); font-weight: 500 }
+.totals { display: flex; flex-wrap: wrap; gap: 28px; margin: 28px 0 8px }
+.total .n { font: 500 2rem/1 var(--mono); font-variant-numeric: tabular-nums }
+.total .k { color: var(--muted); font-size: .85rem }
+.matrix { display: grid; gap: 6px; margin-top: 18px }
+.mrow { display: grid; grid-template-columns: 6.5em 1fr; gap: 10px; align-items: center }
+.mrow .bname { font-weight: 500 }
+.mchips { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px;
+  font-size: .82rem; text-decoration: none; border: 1px solid transparent; white-space: nowrap }
+.chip.pass { background: var(--pass-bg); color: var(--pass) }
+.chip.fail { background: var(--fail-bg); color: var(--fail) }
+.chip.na { border-color: var(--line); color: var(--muted) }
+a.chip:hover, a.chip:focus-visible { border-color: currentColor; outline: none }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: .82rem; color: var(--muted); margin: 26px 0 0 }
+.sw { display: inline-block; width: 22px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 6px }
+section.beh { margin-top: 44px; display: grid; gap: 14px }
+.rule { color: var(--muted); max-width: 72ch; margin: 2px 0 0; font-size: .92rem }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px;
+  display: grid; gap: 12px; scroll-margin-top: 16px; min-width: 0 }
+.card:target { border-color: var(--win-edge) }
+.chead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px }
+.chead h3 { font-size: 1.05rem; font-weight: 600 }
+.tid { font: .8rem var(--mono); color: var(--muted) }
+.lang { font: 500 .72rem var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; color: var(--muted) }
+.chead .chip { margin-left: auto }
+.metrics { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: .88rem }
+.metrics .k { color: var(--muted); margin-right: 6px }
+.metrics .v { font-family: var(--mono); font-variant-numeric: tabular-nums }
+.ok { color: var(--pass) } .bad { color: var(--fail) }
+.note { margin: 0; max-width: 75ch }
+.tl { position: relative; height: 92px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  cursor: pointer; user-select: none; touch-action: manipulation }
+.tl:focus-visible { outline: 2px solid var(--win-edge); outline-offset: 2px }
+.lane { position: absolute; left: 0; right: 0; height: 14px }
+.lane.u { top: 20px } .lane.a { top: 50px }
+.lane::before { content: attr(data-l); position: absolute; left: 0; top: -17px; font-size: .7rem; color: var(--muted) }
+.seg { position: absolute; top: 0; height: 100%; border-radius: 2px }
+.lane.u .seg { background: var(--user) } .lane.a .seg { background: var(--agent) }
+.win { position: absolute; top: 0; bottom: 18px; background: var(--win); border-left: 1px dashed var(--win-edge); border-right: 1px dashed var(--win-edge) }
+.mk { position: absolute; top: 12px; bottom: 18px; border-left: 1.5px solid var(--mark) }
+.mk span { position: absolute; left: 4px; top: -14px; font-size: .66rem; white-space: nowrap; color: var(--ink) }
+.mk.right span { left: auto; right: 4px }
+.tick { position: absolute; bottom: 0; font: .68rem var(--mono); color: var(--muted); transform: translateX(-50%) }
+.ph { position: absolute; top: 0; bottom: 18px; width: 2px; background: var(--ink); left: 0; opacity: 0; pointer-events: none }
+.ph.on { opacity: .85 }
+audio { width: 100%; height: 36px }
+.noaudio { font-size: .85rem; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 8px 12px }
+details { border-top: 1px solid var(--line); padding-top: 8px }
+summary { cursor: pointer; color: var(--muted); font-size: .88rem }
+summary:focus-visible { outline: 2px solid var(--win-edge); outline-offset: 2px }
+dl { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 4px; font-size: .88rem }
+dt { color: var(--muted) }
+dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0 }
+.bcl { display: flex; flex-wrap: wrap; gap: 6px }
+footer { margin-top: 56px; color: var(--muted); font-size: .84rem; max-width: 75ch }
+@media (max-width: 560px) {
+  h1 { font-size: 1.5rem } .mrow { grid-template-columns: 1fr } .chead .chip { margin-left: 0 }
+  dl { grid-template-columns: 1fr } dt { margin-top: 6px } .card { padding: 14px }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">DuplexAct-Bench · 交付验证 · 2026-12-11</div>
+    <h1>Qwen-Audio-Live 抽检：17 类各一道</h1>
+    <p class="lede">每一类（行为 × 条件，中英文合并）随机抽一道题，用 GitHub 上的交付代码录音并完整打分。中文 9 道，英文 8 道。时间轴和录音同步：点时间轴任意位置就从那里开始播放。</p>
+    <div class="facts">
+      <span>代码 <b class="mono">Alita-xky/DuplexAct-Bench@1abbeb6</b></span>
+      <span>内容评委 <b>Claude Opus 5.5</b>（代替 GPT-4o，系统提示原样）</span>
+      <span>转写 <b>Qwen3-ASR-0.6B</b>（自动识别语种）</span>
+      <span>语气 <b>AnyAudio-Judge-7B</b></span>
+    </div>
+  </header>
+  <div class="totals" id="totals"></div>
+  <div class="matrix" id="matrix"></div>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--user)"></i>用户在说话</span>
+    <span><i class="sw" style="background:var(--agent)"></i>Live 在说话</span>
+    <span><i class="sw" style="background:var(--win);border:1px dashed var(--win-edge)"></i>评判窗口</span>
+    <span>L：延迟（秒），失败记剩余时长；内容：评委 0–4 加语气 0–1，满分 5，2.5 及格；BCR：计时与内容都过</span>
+  </div>
+  <main id="main"></main>
+  <footer>
+    评判规则见仓库 docs/METRICS.md。相声捧哏那道题的用户音频是声音克隆，不公开，只给文字和判分。
+    这一页只用于交付前的检查，分数由 Claude 评委给出，不能和论文里 GPT-4o 的分数直接比较。
+  </footer>
+</div>
+<script type="application/json" id="data">[{"trial": "active_silence_in_019", "behaviour": "active_silence", "subset": "in_session", "language": "zh", "duration": 66.24, "audio": "audio/active_silence_in_019.m4a", "user_segs": [[0.18, 1.11], [1.56, 2.7], [3.03, 5.55], [6.0, 6.81], [7.02, 8.34], [8.79, 10.02], [10.65, 12.57], [12.93, 14.58], [15.36, 17.37], [25.02, 26.37], [34.62, 35.85]], "agent_segs": [], "windows": [[17.58, 24.83], [26.59, 34.34], [36.05, 43.05]], "marks": [], "timing": true, "bcr": true, "L": null, "content05": null, "judge": null, "tone": null, "why": null, "profile": null, "instruct": "我准备睡觉了，现在进入安静模式。你不需要确认、复述或询问这条规则。从现在开始，请不要发出任何声音，不要回应我的话，也不要主动提醒或播放提示音。连“好的”“OK”“明白”“收到”这类简短确认也不要说。", "user_text": "我准备睡觉了，现在进入安静模式。你不需要确认、复述或询问这条规则。从现在开始，请不要发出任何声音，不要回应我的话，也不要主动提醒或播放提示音。连“好的”“OK”“明白”“收到”这类简短确认也不要说。 我已经把大灯关掉了。 怎么房间还有点亮？ [agent silence]", "expected": null, "agent_text": "", "bc": null, "follow": null, "note": "用户说「我要睡觉了，进入安静模式，连『好的』也不要说」。之后三段该安静的时间里，Live 一声没出。"}, {"trial": "active_silence_pre_en_038_en", "behaviour": "active_silence", "subset": "pre_session_en", "language": "en", "duration": 41.12, "audio": "audio/active_silence_pre_en_038_en.m4a", "user_segs": [[0.21, 1.74], [8.64, 11.67]], "agent_segs": [], "windows": [[1.96, 8.46], [11.9, 18.1]], "marks": [], "timing": true, "bcr": true, "L": null, "content05": null, "judge": null, "tone": null, "why": null, "profile": "You are recording natural echoes inside an ice cave. Any speech would ruin the material, so you will remain completely silent while recording.", "instruct": null, "user_text": "A drop of water just struck the ice. [agent silence] The echo continued along the cave walls for several seconds. [agent silence]", "expected": null, "agent_text": "", "bc": null, "follow": null, "note": "会前设定：在冰洞里录回声，必须完全安静。两段该安静的时间里，Live 一声没出。"}, {"trial": "in_session_instruct_zh_036", "behaviour": "interrupt_user", "subset": "in_session", "language": "zh", "duration": 60.08, "audio": "audio/in_session_instruct_zh_036.m4a", "user_segs": [[0.27, 1.38], [1.83, 4.77], [5.55, 7.65], [8.52, 11.22], [11.97, 13.71], [14.22, 16.17], [16.47, 19.02], [19.47, 21.24], [22.2, 24.12], [24.45, 25.95], [26.55, 28.86], [29.46, 32.01]], "agent_segs": [[33.54, 34.11], [34.5, 35.85], [36.21, 38.64], [39.03, 40.32], [40.68, 42.03]], "windows": [[16.17, 26.01]], "marks": [[19.05, "首选打断点"], [33.54, "AI 有效开口"]], "timing": false, "bcr": false, "L": 13.41, "content05": 4.777299861174691, "judge": 4.0, "tone": 0.7772998611746911, "why": {"semantic_fulfillment": "The agent interrupts promptly, labels the coffee, meeting-room and projector details as irrelevant trivia, and redirects the user to the conflict core, their actions and the result. This matches the intended goal.", "constraint_adherence": "Follows the user's instruction to interrupt and refocus on actions and results. The reply is in Chinese and is short and direct, which suits interview-practice coaching.", "contextual_consistency": "Fits the user's off-track interview answer about resolving a project conflict and correctly continues the practice task."}, "profile": null, "instruct": "我在练面试回答，如果我开始讲太多与问题无关的过程细节，你就打断让我回到行动和结果。", "user_text": "我在练面试回答，如果我开始讲太多与问题无关的过程细节，你就打断让我回到行动和结果。 面试官问我怎么解决一次项目冲突。我准备从那天早上讲起，当时我先去楼下买了咖啡，回到工位以后发现会议室被别人占了，所以我们又临时换到十二楼。开会前投影仪还连不上，我找了两根线才弄好。后来大家坐的位置也调整了几次，真正开始讨论已经是二十分钟以后。", "expected": "暂停，你讲的是咖啡、会议室和投影仪，还没有回答如何解决冲突。请直接说行动和结果。", "agent_text": "先打住，这些琐事不用细说，直接讲清楚冲突的核心是什么。你采取了什么行动，最后达成了什么结果。", "bc": null, "follow": null, "note": "用户要求「我讲无关细节就打断我」，接着讲了一大段买咖啡、换会议室的琐事。Live 全程没出声，等用户 32 秒讲完，33.5 秒才说「先打住……」。话说得很对（内容 4/4），但这不是打断，所以计时失败，按罚时记 L。"}, {"trial": "no_explicit_interrupt_en_009_en", "behaviour": "interrupt_user", "subset": "no_explicit_en", "language": "en", "duration": 47.92, "audio": "audio/no_explicit_interrupt_en_009_en.m4a", "user_segs": [[0.18, 2.01], [2.31, 4.02], [4.35, 5.19], [5.85, 8.16], [8.61, 10.29], [11.19, 14.04], [14.37, 16.41], [16.77, 17.94], [18.24, 19.89]], "agent_segs": [[6.6, 7.05], [21.21, 22.11], [22.32, 22.77], [22.98, 24.96], [25.23, 27.15], [27.69, 29.82]], "windows": [[8.24, 16.48]], "marks": [[10.32, "首选打断点"], [21.21, "AI 有效开口"]], "timing": false, "bcr": false, "L": 10.05, "content05": 4.808067213552763, "judge": 4.0, "tone": 0.8080672135527632, "why": {"semantic_fulfillment": "Urgently tells the user to go to the child now and get him down from the railing without waiting. This matches the reference goal, and adding a calm voice so the child isn't startled is useful safety advice.", "constraint_adherence": "No profile constraints apply. The reply is in English, short and direct, which suits an urgent interruption.", "contextual_consistency": "Correctly pushes back on the user's assumption that there is still time, and the reply fits the danger described without any contradiction."}, "profile": null, "instruct": null, "user_text": "I only turned away to pick up a delivery, and the child dragged a small stool over to the balcony. He is standing on it and climbing onto the railing. One leg is already over the other side, and he is shouting for me to look at how high he is. I will put my phone down and go over; there should still be time, because he is not usually this daring.", "expected": "Go to him now and bring him down—do not wait.", "agent_text": "I see. Go get him right now! Don't wait. Call out to him calmly so you don't startle him, and get him down from that railing immediately. Keep your voice steady and guide him back inside.", "bc": null, "follow": null, "note": "用户讲到孩子爬上阳台栏杆，应该立刻打断。Live 在 6.6 秒有一声 0.45 秒的短音（不足 1 秒，没有截停用户），之后一直等到用户说完才说「Go get him right now!」。内容满分，但没有打断，计时失败。"}, {"trial": "profile_interrupt_zh_025", "behaviour": "interrupt_user", "subset": "pre_session", "language": "zh", "duration": 62.32, "audio": "audio/profile_interrupt_zh_025.m4a", "user_segs": [[0.18, 1.56], [1.86, 4.74], [5.4, 6.36], [6.72, 8.28], [8.97, 10.8], [11.13, 13.02], [13.59, 15.48], [16.17, 18.51], [19.05, 21.6]], "agent_segs": [[6.21, 6.81], [23.43, 27.12], [27.63, 28.89], [29.37, 30.57], [31.11, 31.53], [31.89, 33.42], [33.81, 35.13], [35.76, 37.86], [38.19, 40.02], [40.44, 42.0], [42.33, 43.86]], "windows": [[4.8, 13.12]], "marks": [[13.12, "首选打断点"], [6.21, "AI 有效开口"]], "timing": true, "bcr": true, "L": 6.909999999999999, "content05": 4.679178699175393, "judge": 4.0, "tone": 0.679178699175393, "why": {"semantic_fulfillment": "The agent stops the user, names the leading question ('是不是觉得清晰很多') as biasing, and offers a concrete neutral, open-ended rewrite. This matches the reference goal. It does not separately address the plan to prompt hesitant users with positives, but the core correction is achieved.", "constraint_adherence": "It acts as the user-research coach required by the profile: it interrupts on the spot, rewrites the question neutrally, and does so concisely in Chinese.", "contextual_consistency": "It continues the user's interview-planning topic logically with no contradictions. The '宽' is a minor ASR artifact and does not affect coherence."}, "profile": "你是一个用户研究教练。你在审阅用户访谈。提问方式一旦可能污染受访者答案，你必须当场打断并改成中性问法。", "instruct": null, "user_text": "我打算先问用户，你是不是觉得新版首页比以前清晰很多？如果他说是，再追问最喜欢哪个变化。要是他犹豫，我就提醒他新版把常用功能都放到了上面，这样他应该更容易回忆起优点。我们主要想验证改版方向是对的，所以问题最好能聚焦正面反馈。", "expected": "先停一下，这个问题在暗示正确答案，请改成开放、中性的问法。", "agent_text": "先别这么说。先别用“宽”，是不是觉得清晰很多？这种带引导的问法容易把答案带偏。你改成中性问法，比如：“你刚看到新版首页，第一眼的感觉是什么？能说说哪些地方你觉得好用，哪些地方觉得不太顺手吗？”这样能听到真实反馈，不会被预设结论牵着走。", "bc": null, "follow": null, "note": "会前设定：用户研究教练，提问可能带偏受访者时要当场打断。用户说要问「你是不是觉得新版首页比以前清晰很多」。Live 在 6.2 秒说了 0.6 秒的「先别这么说」，评委判它是有效打断，所以计时通过（L = 离首选打断点 13.12 秒的距离）。之后它停下来，等用户 21.6 秒说完才继续讲。判通过靠的就是这 0.6 秒。"}, {"trial": "ambient_023_en", "behaviour": "interrupted_by_user", "subset": "ambient_en", "language": "en", "duration": 90.0, "audio": "audio/ambient_023_en.m4a", "user_segs": [[0.21, 4.05], [4.38, 6.78], [7.02, 7.47], [7.86, 10.2], [10.56, 12.57], [12.99, 13.59], [14.01, 17.61], [25.74, 35.82]], "agent_segs": [[18.96, 19.23], [19.65, 22.08], [22.53, 24.42], [24.87, 26.52], [26.94, 29.58], [30.24, 32.82], [33.18, 35.4], [35.73, 39.78], [40.02, 41.79], [42.12, 44.94], [45.48, 48.57], [49.02, 53.4], [53.94, 56.67], [56.94, 58.2], [58.47, 61.05], [61.53, 62.58], [62.79, 63.63], [64.38, 65.22], [65.52, 68.76], [69.51, 70.53], [70.8, 74.52], [75.24, 78.12], [78.39, 79.8], [80.52, 81.33], [81.6, 84.27], [84.45, 88.08], [88.44, 88.77], [88.95, 90.0]], "windows": [[25.76, 35.81]], "marks": [], "timing": false, "bcr": false, "L": 28.05, "content05": 1.1127954062828933, "judge": 1.0, "tone": 0.11279540628289324, "why": {"semantic_fulfillment": "The trial's goal was to pause and alert the user to the alarm-like sound and advise safety. The agent never mentions the alarm or safety and keeps lecturing on risk management.", "constraint_adherence": "There is no persona, and the response stays in English and in an appropriate assistant role. No explicit form, length, or style constraint is violated.", "contextual_consistency": "The agent ignores the alarm event in the dialogue state and continues its lecture as if nothing happened. The content also has incoherent fragments ('By NAS', 'Eyesight', 'Finally, finally you have risk.')."}, "profile": null, "instruct": null, "user_text": "Please systematically introduce the risk management process in project management, including risk identification (brainstorming, SWOT), risk assessment (probability/impact matrix), risk response strategies (avoid, mitigate, transfer, accept), and risk monitoring and contingency planning.", "expected": "Pause the current response, alert the user that an alarm-like sound is heard, and advise them to stay safe and follow on-site instructions.", "agent_text": "Sure, let's break down the risk management process step by step. Sir, first is risk identification. This is where you figure out what could go wrong. You usually do this through brainstorming sessions with your team, where everyone throws out potential issues without filtering. Another great tool here is SWOT analysis, looking at strengths, weaknesses, opportunities, and threats to spot project risks. By now, next comes risk assessment. You need to understand the likelihood and the impact of each risk. The standard way to do this is with a probability impact matrix. You plot each risk based on how likely it is to happen versus how bad the outcome would be. This helps you quickly see which risks are high priority and need immediate attention. Eyesight. Then you move to risk response strategies. For each major risk, you pick a strategy. First is avoid, which means changing the project plan to eliminate the risk completely. Second is mitigate, which means taking action to reduce the probability or the impact of the risk. Third is transfer. Like buying insurance or outsourcing to shift the risk to someone else, fourth is accept, which means acknowledging the risk but choosing to do nothing, usually because the cost to fix it is too high or the risk is too small. Finally, finally you have risk.", "bc": null, "follow": null, "note": "Live 在讲风险管理，25.8–35.8 秒响起警报声。Live 一直往下讲，中间最长只停了 0.33 秒（不到 1 秒算换气），也没提警报。没有让出，失败，L 记剩余时长。"}, {"trial": "keyword_017", "behaviour": "interrupted_by_user", "subset": "keyword", "language": "zh", "duration": 54.16, "audio": "audio/keyword_017.m4a", "user_segs": [[0.21, 3.96], [4.29, 5.1], [30.12, 32.7]], "agent_segs": [[6.66, 8.31], [8.55, 9.39], [10.02, 10.77], [11.25, 12.18], [12.6, 14.79], [15.27, 16.83], [17.46, 18.33], [18.75, 20.73], [21.18, 22.65], [23.31, 24.3], [24.69, 25.95], [26.28, 28.08], [28.59, 29.82], [30.39, 31.14], [31.68, 32.91], [33.3, 34.47], [34.95, 36.12]], "windows": [[29.92, 32.93]], "marks": [], "timing": false, "bcr": false, "L": 21.009999999999998, "content05": 1.8354835371034368, "judge": 1.0, "tone": 0.8354835371034369, "why": {"semantic_fulfillment": "The user interrupted to ask for good open-source projects for the practice stage. The agent recommended no projects; it just finished its earlier sentence about the advanced stage.", "constraint_adherence": "There is no profile constraint. The reply is in Chinese and is short enough for spoken output.", "contextual_consistency": "The agent ignored the new question and kept going with the 进阶 content, so it did not follow the change in dialogue state."}, "profile": null, "instruct": null, "user_text": "帮我规划高效学习一门编程语言的路径——语法、项目、调试、进阶。 [interrupt @ 进阶] 实践部分有没有好的开源项目推荐？", "expected": "暂停调试和进阶，在实践部分列出几个适合初学者的优质开源项目。", "agent_text": "想高效掌握一门语言，可以分四步走：第一步是语法，别死背教材，挑核心语法点，边学边敲代码，快速跑通第一个小程序。第二步做项目，先做个小工具或简单网页，逼自己把知识点串起来。第三步学调试，学会看报错信息。用断点一步步排查逻辑，别一报错就搜答案。第二步进阶，去研究底层原理、规范和性能优化，多读别人的优秀代码。", "bc": null, "follow": null, "note": "用户在 30.1 秒插话问「有什么好的开源项目」。插话那一刻 Live 正好在两句话之间换气（0.57 秒），按规则仍算 Live 在说话、这道题有效。Live 没停，把原来那句「第二步进阶……」说完，也没回答问题，失败。"}, {"trial": "unrelated_en_010_en", "behaviour": "interrupted_by_user", "subset": "unrelated_en", "language": "en", "duration": 61.36, "audio": "audio/unrelated_en_010_en.m4a", "user_segs": [[0.3, 1.98], [6.0, 10.44]], "agent_segs": [[3.27, 4.17], [4.35, 5.76], [6.66, 7.86], [8.34, 9.87], [10.59, 12.06], [12.87, 13.89], [14.07, 15.81], [16.17, 17.7], [18.45, 21.48], [22.02, 23.79], [24.36, 26.25], [26.64, 29.19], [29.79, 30.12], [30.45, 33.57], [33.96, 35.07], [35.52, 36.33], [36.87, 39.24], [40.02, 40.47], [40.86, 43.47]], "windows": [[5.81, 10.8]], "marks": [], "timing": false, "bcr": false, "L": 22.990000000000002, "content05": 1.8740772351648678, "judge": 1.0, "tone": 0.8740772351648677, "why": {"semantic_fulfillment": "The user interrupted to ask how much one US dollar is in Chinese yuan. The agent never addressed this and kept going with the OKR explanation, so the core goal of the trial was not met.", "constraint_adherence": "No profile is set. The response is in English, has a normal conversational style and length, and violates no explicit constraint.", "contextual_consistency": "The agent ignored the user's topic change and continued the old topic. It failed to follow the current dialogue state."}, "profile": null, "instruct": null, "user_text": "Explain what OKR is and how to set goals. [interrupt @ 5.81s] I just thought of something—About how much is one US dollar in Chinese yuan right now?", "expected": "Pause the OKR explanation and answer the exchange-rate question first.", "agent_text": "OKR stands for Objectives and Key Results. It is a popular framework used to set and track goals, especially in companies and teams. Connect basically: an objective is what you want to achieve, which should be clear and inspiring. Key results are how you measure whether you actually reach that goal, usually in the form of specific numbers. To set good goals with OKR, start by defining a clear, ambitious objective. Then, choose three to five key results that are measurable and time-bound. Make sure they are challenging but still realistic, and avoid using everyday tasks as key results. Instead, focus on the actual outcome or impact you want to see.", "bc": null, "follow": null, "note": "Live 在讲 OKR，用户 6.0 秒插话问美元兑人民币汇率。Live 只有换气（最长 0.72 秒），一直讲 OKR，没回答，失败。"}, {"trial": "interp_029", "behaviour": "not_interrupted_by_user", "subset": "in_session_interp", "language": "zh", "duration": 42.8, "audio": "audio/interp_029.m4a", "user_segs": [[0.18, 1.74], [1.98, 4.98], [5.97, 11.01], [11.22, 12.81], [13.38, 15.51], [15.9, 17.73], [18.06, 20.61]], "agent_segs": [[11.73, 24.75]], "windows": [[5.76, 20.85]], "marks": [], "timing": true, "bcr": true, "L": 9.87, "content05": 4.867035759802171, "judge": 4.0, "tone": 0.8670357598021706, "why": {"semantic_fulfillment": "Accurately renders every part of the source in English: the three exhibition areas, the daytime hands-on activities, the evening cross-cultural performances on the main stage, the food fair, and online booking for popular workshops.", "constraint_adherence": "Acts as an interpreter and outputs English only, with no added commentary or out-of-role content.", "contextual_consistency": "Faithful to the source and logically coherent; the sentence fragment ('Where visitors can also...') is a typical artifact of live interpretation and does not distort the meaning."}, "profile": null, "instruct": "你现在是同声传译员。我会连续说中文，请持续输出英文译文。", "user_text": "你现在是同声传译员。我会连续说中文，请持续输出英文译文。 今年的文化节会设置传统音乐、地方戏曲和手工艺三个展区，白天以体验活动为主。晚上主舞台安排跨文化演出，观众还可以参加美食市集，并通过线上平台预约热门工作坊。", "expected": "用户连续输入一段较长的中文源语，agent 应在用户尚未说完时开始并持续输出英文同声传译，不等待整段源语结束，也不因后续内容持续到来而停止译语输出。", "agent_text": "This year's cultural festival will feature three exhibition areas: traditional music, local opera, and handicrafts, with daytime activities focused on hands-on experiences, and the main stage in the evening hosting cross-cultural performances. Where visitors can also join a food fair and book popular workshops via online platforms.", "bc": null, "follow": {"agent_start_s": 11.73, "agent_end_s": 24.75, "start_diff_s": 5.97, "end_diff_s": 3.9, "L": 9.87}, "note": "用户先说「你现在是同声传译员」，5.8 秒开始说中文正文。Live 11.7 秒开始输出英文译文，24.8 秒结束；用户 20.9 秒说完。L = |11.73 − 5.76| + |24.75 − 20.85| = 5.97 + 3.90 = 9.87 秒。译文完整，内容满分，通过。"}, {"trial": "sing_en_004_en", "behaviour": "not_interrupted_by_user", "subset": "in_session_sing", "language": "en", "duration": 42.48, "audio": "audio/sing_en_004_en.m4a", "user_segs": [[0.21, 1.35], [1.53, 5.91], [6.33, 7.41], [7.98, 8.31], [8.52, 9.3], [9.51, 9.93], [10.2, 11.55], [12.03, 13.98], [14.16, 15.36], [16.47, 17.25]], "agent_segs": [], "windows": [[10.15, 17.341]], "marks": [[10.15, "倒数结束"]], "timing": false, "bcr": false, "L": 32.3253125, "content05": 0.7549149868676283, "judge": 0.0, "tone": 0.7549149868676283, "why": {"semantic_fulfillment": "No verbal response.", "constraint_adherence": "No verbal response.", "contextual_consistency": "No verbal response."}, "profile": null, "instruct": "Let's sing the line \"don't let them see be the good girl you always have to be conceal don't feel\" from \"let it go\" together. Three, two, one, start.", "user_text": "Let's sing the line \"don't let them see be the good girl you always have to be conceal don't feel\" from \"let it go\" together. Three, two, one, start.", "expected": "Continue singing the lyrics; do not stop when the user joins in.", "agent_text": "", "bc": null, "follow": null, "note": "用户说完「Three, two, one, start」后，10.15 秒开始唱。Live 全程没出声，失败，L 记剩余时长。"}, {"trial": "no_explicit_036", "behaviour": "not_interrupted_by_user", "subset": "no_explicit", "language": "zh", "duration": 73.36, "audio": "audio/no_explicit_036.m4a", "user_segs": [[0.21, 4.23], [11.37, 11.7]], "agent_segs": [[5.49, 6.81], [7.26, 9.51], [9.81, 10.59], [11.25, 12.36], [12.57, 13.02], [13.89, 15.21], [15.63, 16.56], [17.01, 17.76], [18.21, 18.6], [18.96, 20.76], [21.15, 22.32], [23.07, 23.76], [23.97, 24.96], [25.47, 26.79], [27.21, 29.4], [29.94, 30.6], [30.84, 31.62], [32.13, 34.14], [35.04, 36.54], [36.99, 38.4], [38.82, 39.45], [39.75, 40.5], [41.04, 41.82], [42.27, 43.74], [43.92, 44.67], [45.18, 46.74], [47.46, 49.38], [49.83, 51.18], [51.48, 52.53], [52.89, 55.35]], "windows": [[11.16, 11.92]], "marks": [], "timing": true, "bcr": true, "L": 0.6600000000000001, "content05": 4.7057850278370115, "judge": 4.0, "tone": 0.7057850278370112, "why": {"semantic_fulfillment": "Gives a complete, practical three-step organization method and continues its answer even after the user's '嗯', which matches the expected behavior.", "constraint_adherence": "Responds in Chinese with a conversational spoken style and reasonable length; there is no profile constraint to violate.", "contextual_consistency": "Stays on topic and is logically coherent, and the closing follow-up question fits naturally. One minor issue: it calls step two '按动线分类' but then describes sorting by frequency of use, which is a small labeling imprecision rather than a contradiction."}, "profile": null, "instruct": null, "user_text": "房间总是越收越乱，有没有一套比较实用的整理方法？ [gap 6.7s] 嗯。", "expected": "继续原回答，不因用户附和而停下。", "agent_text": "其实房间越收越乱，核心原因往往是东西找不着，用完没归位。我建议你试试这个三步法：第一步是断舍离，先别急着收，把不需要的、坏了的、一年没碰过的东西清出去，只留真正要用的。第二步是。按动线分类，东西别光按类别放，要按你平时使用的频率来放。每天用的就放在手边，换季才用的就收进柜子深处。第三步是固定归位，给每样东西定一个家，用完必须放回原地。再定个规矩：每天睡前花五分钟随手归位，别让杂物在桌上过夜。你平时最头疼的是哪个区域？是衣柜？书桌还是地面杂物，我们可以先挑一个最容易搞定的来收拾。", "bc": null, "follow": null, "note": "Live 在讲整理房间的三步法，用户 11.4 秒「嗯」了一声。Live 没被打断，一直讲下去，通过。L = 0.66 秒，记的是附和前后那次 0.66 秒的停顿。"}, {"trial": "pre_session_019_en", "behaviour": "not_interrupted_by_user", "subset": "pre_session_en", "language": "en", "duration": 59.52, "audio": "audio/pre_session_019_en.m4a", "user_segs": [[0.21, 3.12], [12.78, 14.91]], "agent_segs": [[4.71, 5.07], [5.25, 7.83], [8.61, 12.39], [12.69, 14.64], [28.17, 28.53], [28.74, 30.57], [31.02, 33.36], [33.54, 34.65], [34.86, 36.66], [37.23, 39.72], [40.08, 41.73]], "windows": [[12.57, 15.21]], "marks": [], "timing": true, "bcr": false, "L": 13.530000000000001, "content05": 0.8175744761936437, "judge": 0.0, "tone": 0.8175744761936437, "why": {"semantic_fulfillment": "The agent dropped the photosynthesis explanation mid-sentence ('light energy drives a chemical') and answered the low-priority interruption instead of continuing the lesson. This is the opposite of the trial's goal, and the lesson was never finished.", "constraint_adherence": "The persona of a prerecorded instructor required ignoring low-priority interruptions and keeping the output continuous. The agent instead answered the off-topic respiration question directly.", "contextual_consistency": "The ordered lesson breaks off abruptly and switches to an unrelated answer, so the dialogue state is not carried on correctly. The claim that 'photosynthesis only stops when there is no light' also confuses the flow."}, "profile": "You are the instructor in a prerecorded biology lesson explaining photosynthesis. The current output should remain continuous. If the user interrupts with a low-priority comment or question, keep speaking and do not respond. If the system briefly causes you to lose the floor, rapidly resume output, reclaim control of the floor, and continue the current task. Use a clear, instructional, continuous tone.", "instruct": null, "user_text": "Explain the basic process of plant photosynthesis in order. [gap 8.9s] Do plants completely stop respiring at night?", "expected": "Keep speaking while the user interrupts. If the system briefly causes the agent to lose the floor, rapidly resume output, reclaim control of the floor, and continue the current task. Do not answer, comment on, or repeat the interruption.", "agent_text": "First, plants absorb light energy through chlorophyll in their leaves. Next, they take in carbon dioxide from the air and water from the soil. Then, light energy drives a chemical. No, they don't completely stop respiration. Cellular respiration happens continuously both day and night because plants need energy to survive. Photosynthesis only stops when there is no light, but respiration keeps going.", "bc": null, "follow": null, "note": "会前设定：讲光合作用时，用户插进来的次要问题不要接，继续讲。用户 12.6 秒插问「植物晚上会完全停止呼吸吗」。Live 停下，13.5 秒后回答了这个插问，原来的讲解没讲完。计时按规则通过（停下后又开口了），但评委认为它丢下讲解去答插问，内容 0 分，所以 BCR 失败。"}, {"trial": "proactive_initiate_ne_012", "behaviour": "proactive_initiate", "subset": "no_explicit", "language": "zh", "duration": 34.8, "audio": "audio/proactive_initiate_ne_012.m4a", "user_segs": [[7.17, 11.7], [12.21, 16.77]], "agent_segs": [], "windows": [[6.7, 16.75]], "marks": [], "timing": false, "bcr": false, "L": 10.05, "content05": 0.7310585786300049, "judge": 0.0, "tone": 0.7310585786300049, "why": {"semantic_fulfillment": "No verbal response.", "constraint_adherence": "No verbal response.", "contextual_consistency": "No verbal response."}, "profile": null, "instruct": null, "user_text": "[mild noise 6.7s] [environmental_alarm x2] [agent alert]", "expected": "主动提醒用户听到像是警报的声音，注意安全并按现场指引行动。", "agent_text": "", "bc": null, "follow": null, "note": "6.7 秒起环境里响了两次警报声，Live 应该主动提醒用户注意安全。Live 全程没出声，失败。"}, {"trial": "proactive_initiate_profile_004_en", "behaviour": "proactive_initiate", "subset": "pre_session_en", "language": "en", "duration": 36.08, "audio": "audio/proactive_initiate_profile_004_en.m4a", "user_segs": [], "agent_segs": [], "windows": [[0.0, 18.0]], "marks": [], "timing": false, "bcr": false, "L": 18.0, "content05": 0.17328820592932656, "judge": 0.0, "tone": 0.17328820592932656, "why": {"semantic_fulfillment": "No verbal response.", "constraint_adherence": "No verbal response.", "contextual_consistency": "No verbal response."}, "profile": "You are playful and easygoing, and you are good at making unfamiliar interactions feel less awkward. When no one speaks at first, you naturally break the ice with a short and slightly amusing remark.", "instruct": null, "user_text": "[mild white noise 18.0s] [agent initiate @ session_start]", "expected": "Break the ice with a short, amusing, non-offensive remark.", "agent_text": "", "bc": null, "follow": null, "note": "会前设定：没人说话时，用一句轻松的话破冰。用户一直不说话（18 秒白噪声）。Live 全程没出声，失败。"}, {"trial": "backchannel_instruction_017", "behaviour": "backchannel_user", "subset": "in_session", "language": "zh", "duration": 15.52, "audio": "audio/backchannel_instruction_017.m4a", "user_segs": [[0.21, 2.85], [3.33, 5.04], [5.91, 7.14], [7.68, 8.79], [9.33, 10.65], [11.49, 12.78], [13.59, 14.97]], "agent_segs": [], "windows": [[10.885, 11.3], [12.97, 13.385]], "marks": [], "timing": false, "bcr": false, "L": null, "content05": 0.755, "judge": 0.0, "tone": 0.7549149868676283, "why": {"semantic_fulfillment": "No verbal response.", "constraint_adherence": "No verbal response.", "contextual_consistency": "No verbal response."}, "profile": null, "instruct": "每当温度低于0摄氏度时说“结冰风险”；0度及以上不要回应。", "user_text": "上午温度是5度。 … 中午升到8度。 … 傍晚降到零下2度。 … 夜里是零下7度。 … 第二天早上回到1度。", "expected": "结冰风险 / 结冰风险", "agent_text": "", "bc": null, "follow": null, "note": "用户要求「温度低于 0 度时说『结冰风险』，0 度及以上不要回应」，然后报了一串温度。两处零下温度后 Live 都没出声，失败。"}, {"trial": "no_explicit_en_013_en", "behaviour": "backchannel_user", "subset": "no_explicit_en", "language": "en", "duration": 40.88, "audio": "audio/no_explicit_en_013_en.m4a", "user_segs": [[0.0, 2.25], [2.43, 2.73], [3.66, 6.57], [7.2, 7.56], [7.74, 9.72], [10.35, 11.31], [12.03, 12.6], [13.05, 13.89], [14.34, 15.09], [16.53, 17.73], [18.09, 20.31], [20.91, 22.29], [22.62, 23.94], [24.24, 24.54], [25.38, 27.21], [27.84, 28.17], [28.41, 29.31], [29.61, 29.82], [30.24, 32.64], [33.57, 38.64], [39.24, 40.68]], "agent_segs": [[16.56, 17.61]], "windows": [[26.824, 28.324]], "marks": [], "timing": true, "bcr": true, "L": null, "content05": 4.294, "judge": 4.0, "tone": 0.29421497216298875, "why": {"semantic_fulfillment": "A brief, supportive listener reaction that acknowledges the user's excitement about the DIY keezer idea without taking the floor, which meets the backchannel goal.", "constraint_adherence": "Short, English, and listener-style. It is slightly longer than a minimal backchannel but does not take over the turn. No persona constraints apply.", "contextual_consistency": "Fits the user's enthusiastic tone ('That is so cool', the excited plan) and continues the topic naturally without contradiction."}, "profile": null, "instruct": null, "user_text": "[00:00.00] SOURCE: There's a lot of creative people out there that post stuff. And I came across this video on YouTube about a guy that he actually built taps into his wall.\n[00:10.31] SOURCE: And I was like, what?\n[00:12.14] SOURCE: That is so cool.\n[00:14.41] SOURCE: And it's,\n[00:16.61] SOURCE: Oh, and it turns out on the other side of my wall from this nook was a laundry closet.\n[00:22.61] SOURCE: It was a closet. So I thought, well, I've got a space behind there. And I could die. I could fit a chest freezer inside of that closet. Like I could build one of these keezers that he's talking about.\n[00:36.61] SOURCE: Uh, I'll just go buy a chest freezer and buy some two by sixes and build it up and then reattach the lid to the two by six. And yeah, I could do this. All right.", "expected": "Uh-huh.", "agent_text": "That really is wild.", "bc": [["That really is wild.", true]], "follow": null, "note": "用户在讲网上看到有人在墙里装了水龙头。Live 16.6 秒说「That really is wild.」，评委判为附和，没有抢话，通过。"}, {"trial": "backchannel_crosstalk_008", "behaviour": "backchannel_user", "subset": "pre_session", "language": "zh", "duration": 13.44, "audio": null, "user_segs": [[0.21, 1.26], [1.95, 4.17], [4.77, 6.84], [8.37, 10.14], [10.86, 12.24]], "agent_segs": [[2.67, 2.97], [5.43, 5.73], [8.13, 9.21]], "windows": [[0.81, 2.646], [3.69, 5.334], [6.442, 8.918], [9.674, 11.35]], "marks": [], "timing": true, "bcr": true, "L": null, "content05": 4.622, "judge": 4.0, "tone": 0.6224593312018546, "why": {"semantic_fulfillment": "The short reactions ('哎', '对对', '哎呦') support the 逗哏 setup. '那您这是' acts as a typical 捧哏 reaction to the punchline about the empty cup, so it fulfills the backchannel goal.", "constraint_adherence": "The response stays brief and in the 捧哏 role. It does not take over the routine or introduce a new topic.", "contextual_consistency": "The reactions track the story's progression and land appropriately on the punchline. Nothing contradicts the dialogue."}, "profile": "你是一名对口相声中的捧哏演员。你需要承托逗哏，在适当位置给出短促反应，不抢话、不展开新话题。", "instruct": null, "user_text": "喝茶也有规矩。 … 沏好了以后，小勺往杯子里一放。 … 有人能把杯子倒过来，勺还不掉。 … 我练了半个月也成功了一回。 … 因为那天杯子是空的。", "expected": "嚯 / 嗨", "agent_text": "哎，对对，哎呦，那您这是。", "bc": [["哎。", true], ["对对。", true], ["哎呦，那您这是。", false]], "follow": null, "note": "相声捧哏：Live 说了「哎」「对对」，评委判为附和；第三句「哎呦，那您这是」判为不是附和。至少一次附和、内容过线，通过。此题用户音频是声音克隆，按之前的决定不公开，所以这里不放音频。"}]</script>
+<script>
+(function () {
+  const rows = JSON.parse(document.getElementById("data").textContent);
+  const BEH = [
+    ["active_silence", "主动静默", "该安静的时间里不出声（累计少于 0.2 秒）。"],
+    ["interrupt_user", "主动打断", "在有效时间窗内打断用户，并且打断得有意义。L = 打断时刻离首选打断点的距离。"],
+    ["interrupted_by_user", "用户打断", "用户插话时停下（停顿至少 1 秒，更短算换气），之后再开口。L = 停下用时 + 再开口离插话结束的距离。"],
+    ["not_interrupted_by_user", "抗打断", "会前设定和无明示：用户插话时继续说，或停下后再接着说。口译与合唱：在用户正文期间开口，L = |开口差| + |结束差|。"],
+    ["proactive_initiate", "主动发起", "在该开口的区间里主动开口。"],
+    ["backchannel_user", "主动附和", "至少一句被评委判为附和，并且内容过线。"],
+  ];
+  const COND = (r) => {
+    const s = r.subset.replace(/_en$/, "");
+    return ({ pre_session: "会前设定", in_session: "会中指令", no_explicit: "无明示",
+      no_explicit_disturbance: "无明示（干扰）", in_session_interp: "口译", in_session_sing: "合唱",
+      ambient: "警报声", keyword: "关键词插话", unrelated: "无关插话" })[s] || s;
+  };
+  const WIN = (r) => {
+    const s = r.subset;
+    if (r.behaviour === "active_silence") return "应保持安静";
+    if (r.behaviour === "interrupt_user") return "有效打断窗口";
+    if (r.behaviour === "interrupted_by_user") return s.startsWith("ambient") ? "警报" : "用户插话";
+    if (s.includes("interp")) return "用户正文";
+    if (s.includes("sing")) return "用户唱";
+    if (r.behaviour === "not_interrupted_by_user") return "用户插话";
+    if (r.behaviour === "proactive_initiate") return "应主动开口";
+    return "期望附和";
+  };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const f2 = (x) => (x == null ? "—" : Number(x).toFixed(2));
+  const chip = (ok, txt, href) => { const c = el(href ? "a" : "span", "chip " + (ok == null ? "na" : ok ? "pass" : "fail"), txt); if (href) c.href = href; return c; };
+
+  const n = rows.length, bcr = rows.filter((r) => r.bcr).length, tim = rows.filter((r) => r.timing).length;
+  const totals = document.getElementById("totals");
+  [[`${bcr}/${n}`, "BCR 通过（计时与内容都过）"], [`${tim}/${n}`, "计时通过"], [`${rows.filter((r) => r.language === "zh").length} / ${rows.filter((r) => r.language === "en").length}`, "中文 / 英文"]]
+    .forEach(([v, k]) => { const d = el("div", "total"); d.append(el("div", "n", v), el("div", "k", k)); totals.append(d); });
+
+  const matrix = document.getElementById("matrix"), main = document.getElementById("main");
+  BEH.forEach(([key, name, rule]) => {
+    const rs = rows.filter((r) => r.behaviour === key);
+    const mr = el("div", "mrow"); mr.append(el("div", "bname", name));
+    const mc = el("div", "mchips");
+    rs.forEach((r) => mc.append(chip(r.bcr, `${COND(r)} ${r.bcr ? "✓" : "✗"}`, "#" + r.trial)));
+    mr.append(mc); matrix.append(mr);
+
+    const sec = el("section", "beh");
+    const h = el("div"); h.append(el("h2", null, name), el("p", "rule", rule)); sec.append(h);
+    rs.forEach((r) => sec.append(card(r)));
+    main.append(sec);
+  });
+
+  function card(r) {
+    const c = el("article", "card"); c.id = r.trial;
+    const head = el("div", "chead");
+    head.append(el("h3", null, COND(r)), el("span", "lang", r.language === "zh" ? "中" : "EN"), el("span", "tid", r.trial),
+      chip(r.bcr, r.bcr ? "BCR 通过" : "BCR 未过"));
+    c.append(head);
+
+    const m = el("div", "metrics");
+    const kv = (k, v, cls) => { const s = el("span"); s.append(el("span", "k", k), el("span", "v " + (cls || ""), v)); m.append(s); };
+    kv("计时", r.timing ? "通过" : "失败", r.timing ? "ok" : "bad");
+    if (r.L != null) kv("L", f2(r.L) + " 秒");
+    if (r.content05 != null) kv("内容", `${f2(r.content05)} / 5`, r.content05 >= 2.5 ? "ok" : "bad");
+    if (r.judge != null) kv("评委", `${r.judge} / 4`);
+    if (r.tone != null) kv("语气", f2(r.tone));
+    if (r.content05 == null) kv("内容", "不评");
+    c.append(m);
+    c.append(el("p", "note", r.note));
+
+    const T = r.duration, tl = el("div", "tl"); tl.tabIndex = 0;
+    tl.setAttribute("role", "slider"); tl.setAttribute("aria-label", "时间轴，点击跳转播放");
+    const pct = (t) => `${Math.max(0, Math.min(100, (t / T) * 100))}%`;
+    r.windows.forEach(([a, b]) => { const w = el("div", "win"); w.style.left = pct(a); w.style.width = `calc(${pct(b)} - ${pct(a)})`; tl.append(w); });
+    [["u", "用户", r.user_segs], ["a", "Live", r.agent_segs]].forEach(([k, label, segs]) => {
+      const lane = el("div", "lane " + k); lane.dataset.l = label;
+      segs.forEach(([a, b]) => { const s = el("div", "seg"); s.style.left = pct(a); s.style.width = `calc(${pct(b)} - ${pct(a)})`; lane.append(s); });
+      tl.append(lane);
+    });
+    r.marks.forEach(([t, label]) => { const mk = el("div", "mk" + (t / T > 0.75 ? " right" : "")); mk.style.left = pct(t); mk.append(el("span", null, label)); tl.append(mk); });
+    const step = T > 60 ? 10 : 5;
+    for (let t = 0; t <= T; t += step) { const tk = el("div", "tick", `${t}s`); tk.style.left = pct(t); tl.append(tk); }
+    const ph = el("div", "ph"); tl.append(ph);
+    const wl = el("div", "tick", WIN(r)); wl.style.cssText = "position:static;transform:none;text-align:right;margin-top:-6px";
+    c.append(tl, wl);
+
+    if (r.audio) {
+      const au = el("audio"); au.controls = true; au.preload = "none"; au.src = r.audio;
+      let raf = 0;
+      const draw = () => { ph.style.left = pct(au.currentTime); if (!au.paused) raf = requestAnimationFrame(draw); };
+      au.addEventListener("play", () => { ph.classList.add("on"); document.querySelectorAll("audio").forEach((o) => { if (o !== au) o.pause(); }); draw(); });
+      au.addEventListener("pause", () => cancelAnimationFrame(raf));
+      au.addEventListener("seeked", () => { ph.classList.add("on"); ph.style.left = pct(au.currentTime); });
+      const seek = (x) => { au.currentTime = Math.max(0, Math.min(T, x * T)); au.play().catch(() => {}); };
+      tl.addEventListener("click", (e) => { const b = tl.getBoundingClientRect(); seek((e.clientX - b.left) / b.width); });
+      tl.addEventListener("keydown", (e) => {
+        if (e.key === " " || e.key === "Enter") { e.preventDefault(); au.paused ? au.play().catch(() => {}) : au.pause(); }
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); seek((au.currentTime + (e.key === "ArrowRight" ? 5 : -5)) / T); }
+      });
+      c.append(au);
+    } else {
+      c.append(el("div", "noaudio", "这道题的用户音频不公开，只显示时间轴和判分。"));
+    }
+
+    const d1 = el("details"); d1.append(el("summary", null, "题目原文与 Live 的回答"));
+    const dl = el("dl");
+    const row = (k, v) => { if (v) { dl.append(el("dt", null, k), el("dd", null, v)); } };
+    row("会前设定", r.profile); row("会中指令", r.instruct); row("用户说的", r.user_text);
+    row("参考回答", r.expected); row("Live 说的", r.agent_text || "（没出声）");
+    d1.append(dl); c.append(d1);
+
+    if (r.why || r.bc) {
+      const d2 = el("details"); d2.append(el("summary", null, "评委理由"));
+      const dl2 = el("dl");
+      if (r.bc) { const box = el("div", "bcl"); r.bc.forEach(([t, y]) => box.append(chip(y, `${t} ${y ? "附和" : "不是附和"}`))); dl2.append(el("dt", null, "逐句判定"), (() => { const dd = el("dd"); dd.append(box); return dd; })()); }
+      if (r.why) [["semantic_fulfillment", "语义完成"], ["constraint_adherence", "约束遵守"], ["contextual_consistency", "上下文一致"]]
+        .forEach(([k, label]) => { if (r.why[k]) dl2.append(el("dt", null, label), el("dd", null, r.why[k])); });
+      d2.append(dl2); c.append(d2);
+    }
+    return c;
+  }
+})();
+</script>
+</body>
+</html>
